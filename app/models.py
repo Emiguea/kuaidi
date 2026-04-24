@@ -52,20 +52,32 @@ class Order(db.Model):
     status_history = db.relationship('OrderStatusHistory', backref='order', lazy='dynamic')
     
     def to_dict(self):
+        courier_info = None
+        if self.courier:
+            courier_info = {
+                'id': self.courier.id,
+                'name': self.courier.name,
+                'phone': self.courier.phone
+            }
+        
+        status_history_count = self.status_history.count() if self.status_history else 0
+        
         return {
-            'id': self.id,
-            'order_no': self.order_no,
-            'sender_name': self.sender_name,
-            'sender_phone': self.sender_phone,
-            'sender_address': self.sender_address,
-            'receiver_name': self.receiver_name,
-            'receiver_phone': self.receiver_phone,
-            'receiver_address': self.receiver_address,
-            'package_type': self.package_type,
-            'package_weight': self.package_weight,
-            'package_size': self.package_size,
-            'status': self.status,
-            'courier_id': self.courier_id,
+            'id': int(self.id) if self.id else None,
+            'order_no': str(self.order_no) if self.order_no else None,
+            'sender_name': str(self.sender_name) if self.sender_name else None,
+            'sender_phone': str(self.sender_phone) if self.sender_phone else None,
+            'sender_address': str(self.sender_address) if self.sender_address else None,
+            'receiver_name': str(self.receiver_name) if self.receiver_name else None,
+            'receiver_phone': str(self.receiver_phone) if self.receiver_phone else None,
+            'receiver_address': str(self.receiver_address) if self.receiver_address else None,
+            'package_type': str(self.package_type) if self.package_type else None,
+            'package_weight': float(self.package_weight) if self.package_weight is not None else None,
+            'package_size': str(self.package_size) if self.package_size else None,
+            'status': str(self.status) if self.status else None,
+            'courier_id': int(self.courier_id) if self.courier_id else None,
+            'courier': courier_info,
+            'status_history_count': status_history_count,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }

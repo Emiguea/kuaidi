@@ -6,7 +6,7 @@ from app.services.sms_service import SmsService
 from app.services.order_service import OrderService
 
 @shared_task(bind=True)
-def send_pickup_notification(self, order_id):
+def send_pickup_notification(self, order_id, language='zh'):
     app = create_app('default')
     with app.app_context():
         try:
@@ -19,7 +19,10 @@ def send_pickup_notification(self, order_id):
                 courier = User.query.get(order.courier_id)
             
             if courier:
-                template = SmsService.get_template('PICKUP_NOTIFICATION', 'zh')
+                template = SmsService.get_template('PICKUP_NOTIFICATION', language)
+                if not template:
+                    template = SmsService.get_template('PICKUP_NOTIFICATION', 'zh')
+                
                 if template:
                     variables = {
                         'order_no': order.order_no,
@@ -34,7 +37,7 @@ def send_pickup_notification(self, order_id):
                         'PICKUP_NOTIFICATION',
                         variables,
                         order_id=order.id,
-                        language='zh'
+                        language=language
                     )
                     
                     return {'status': 'success', 'message': f'Pickup notification sent to courier {courier.phone}'}
@@ -48,7 +51,7 @@ def send_pickup_notification(self, order_id):
             return {'status': 'failed', 'error': str(e)}
 
 @shared_task(bind=True)
-def send_order_status_sms(self, order_id, new_status):
+def send_order_status_sms(self, order_id, new_status, language='zh'):
     app = create_app('default')
     with app.app_context():
         try:
@@ -76,43 +79,39 @@ def send_order_status_sms(self, order_id, new_status):
             
             results = []
             
-            sender_template = SmsService.get_template(template_code + '_SENDER', 'zh')
+            sender_template = SmsService.get_template(template_code + '_SENDER', language)
+            if not sender_template:
+                sender_template = SmsService.get_template(template_code + '_SENDER', 'zh')
+            if not sender_template:
+                sender_template = SmsService.get_template(template_code, language)
+            if not sender_template:
+                sender_template = SmsService.get_template(template_code, 'zh')
+            
             if sender_template:
                 success, response = SmsService.send_templated_sms(
                     order.sender_phone,
-                    template_code + '_SENDER',
+                    sender_template.template_code,
                     variables,
                     order_id=order.id,
-                    language='zh'
-                )
-                results.append({'recipient': 'sender', 'phone': order.sender_phone, 'success': success})
-            else:
-                success, response = SmsService.send_templated_sms(
-                    order.sender_phone,
-                    template_code,
-                    variables,
-                    order_id=order.id,
-                    language='zh'
+                    language=language
                 )
                 results.append({'recipient': 'sender', 'phone': order.sender_phone, 'success': success})
             
-            receiver_template = SmsService.get_template(template_code + '_RECEIVER', 'zh')
+            receiver_template = SmsService.get_template(template_code + '_RECEIVER', language)
+            if not receiver_template:
+                receiver_template = SmsService.get_template(template_code + '_RECEIVER', 'zh')
+            if not receiver_template:
+                receiver_template = SmsService.get_template(template_code, language)
+            if not receiver_template:
+                receiver_template = SmsService.get_template(template_code, 'zh')
+            
             if receiver_template:
                 success, response = SmsService.send_templated_sms(
                     order.receiver_phone,
-                    template_code + '_RECEIVER',
+                    receiver_template.template_code,
                     variables,
                     order_id=order.id,
-                    language='zh'
-                )
-                results.append({'recipient': 'receiver', 'phone': order.receiver_phone, 'success': success})
-            else:
-                success, response = SmsService.send_templated_sms(
-                    order.receiver_phone,
-                    template_code,
-                    variables,
-                    order_id=order.id,
-                    language='zh'
+                    language=language
                 )
                 results.append({'recipient': 'receiver', 'phone': order.receiver_phone, 'success': success})
             

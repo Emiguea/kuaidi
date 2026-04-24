@@ -18,7 +18,8 @@ def handle_orders():
         try:
             order = OrderService.create_order(data)
             
-            send_pickup_notification.delay(order.id)
+            language = request.args.get('lang', 'zh')
+            send_pickup_notification.delay(order.id, language)
             
             return jsonify({
                 'success': True,
@@ -33,28 +34,64 @@ def handle_orders():
     per_page = request.args.get('per_page', 20, type=int)
     status = request.args.get('status')
     courier_id = request.args.get('courier_id', type=int)
+    sender_phone = request.args.get('sender_phone')
+    receiver_phone = request.args.get('receiver_phone')
+    order_no = request.args.get('order_no')
+    
+    if page < 1:
+        page = 1
+    if per_page < 1 or per_page > 100:
+        per_page = 20
     
     try:
+        query = Order.query
+        
         if status:
-            pagination = OrderService.get_orders_by_status(status, page, per_page)
-        elif courier_id:
-            pagination = OrderService.get_orders_by_courier(courier_id, page, per_page)
-        else:
-            pagination = Order.query.order_by(Order.created_at.desc()).paginate(
-                page=page, per_page=per_page, error_out=False
-            )
+            query = query.filter_by(status=status)
+        if courier_id:
+            query = query.filter_by(courier_id=courier_id)
+        if sender_phone:
+            query = query.filter(Order.sender_phone.like(f'%{sender_phone}%'))
+        if receiver_phone:
+            query = query.filter(Order.receiver_phone.like(f'%{receiver_phone}%'))
+        if order_no:
+            query = query.filter(Order.order_no.like(f'%{order_no}%'))
+        
+        query = query.order_by(Order.created_at.desc())
+        
+        pagination = query.paginate(page=page, per_page=per_page, error_out=False)
+        
+        orders_data = []
+        for order in pagination.items:
+            try:
+                orders_data.append(order.to_dict())
+            except Exception as e:
+                orders_data.append({
+                    'id': order.id,
+                    'order_no': order.order_no,
+                    'status': order.status,
+                    'error': str(e)
+                })
         
         return jsonify({
             'success': True,
             'data': {
-                'orders': [order.to_dict() for order in pagination.items],
+                'orders': orders_data,
                 'total': pagination.total,
                 'pages': pagination.pages,
-                'current_page': pagination.page
+                'current_page': pagination.page,
+                'per_page': per_page,
+                'has_next': pagination.has_next,
+                'has_prev': pagination.has_prev
             }
         }), 200
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+        import traceback
+        return jsonify({
+            'success': False,
+            'message': str(e),
+            'traceback': traceback.format_exc()
+        }), 500
 
 @api.route('/orders/<int:order_id>', methods=['GET', 'PUT', 'DELETE'])
 def handle_order(order_id):
@@ -70,6 +107,7 @@ def handle_order(order_id):
     
     elif request.method == 'PUT':
         data = request.get_json()
+        language = request.args.get('lang', 'zh')
         
         new_status = data.get('status')
         if new_status and new_status != order.status:
@@ -78,7 +116,7 @@ def handle_order(order_id):
             
             OrderService.update_order_status(order_id, new_status, description, location)
             
-            send_order_status_sms.delay(order_id, new_status)
+            send_order_status_sms.delay(order_id, new_status, language)
         
         for key, value in data.items():
             if hasattr(order, key) and key not in ['id', 'order_no', 'created_at']:
@@ -93,9 +131,10 @@ def handle_order(order_id):
         }), 200
     
     elif request.method == 'DELETE':
+        language = request.args.get('lang', 'zh')
         OrderService.update_order_status(order_id, 'cancelled', '订单已取消')
         
-        send_order_status_sms.delay(order_id, 'cancelled')
+        send_order_status_sms.delay(order_id, 'cancelled', language)
         
         return jsonify({
             'success': True,
@@ -121,6 +160,7 @@ def get_order_status_history(order_id):
 def assign_courier(order_id):
     data = request.get_json()
     courier_id = data.get('courier_id')
+    language = request.args.get('lang', 'zh')
     
     if not courier_id:
         return jsonify({'success': False, 'message': '缺少快递员ID'}), 400
@@ -129,7 +169,7 @@ def assign_courier(order_id):
     if not order:
         return jsonify({'success': False, 'message': '订单或快递员不存在'}), 404
     
-    send_pickup_notification.delay(order_id)
+    send_pickup_notification.delay(order_id, language)
     
     return jsonify({
         'success': True,
