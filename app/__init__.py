@@ -1,3 +1,4 @@
+import os
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
 from flask_migrate import Migrate
@@ -8,12 +9,26 @@ db = SQLAlchemy()
 migrate = Migrate()
 celery = Celery(__name__)
 
+_flask_app_instance = None
+
+def get_flask_app(config_name=None):
+    global _flask_app_instance
+    if _flask_app_instance is None:
+        if config_name is None:
+            config_name = os.getenv('FLASK_ENV', 'default')
+        _flask_app_instance = create_app(config_name)
+    return _flask_app_instance
+
 class ContextTask(celery.Task):
+    abstract = True
+    
     def __call__(self, *args, **kwargs):
-        from app import create_app
-        app = create_app('default')
+        app = get_flask_app()
         with app.app_context():
-            return self.run(*args, **kwargs)
+            try:
+                return self.run(*args, **kwargs)
+            finally:
+                db.session.remove()
 
 def create_app(config_name):
     app = Flask(__name__)
@@ -30,7 +45,11 @@ def create_app(config_name):
         accept_content=['json'],
         result_serializer='json',
         timezone='Asia/Shanghai',
-        enable_utc=True
+        enable_utc=True,
+        task_acks_late=True,
+        worker_prefetch_multiplier=1,
+        task_ignore_result=False,
+        task_track_started=True
     )
     celery.Task = ContextTask
     
